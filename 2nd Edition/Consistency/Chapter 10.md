@@ -257,3 +257,99 @@ Termination is a liveness property, whereas others are a safety property.
 
 #### Compare and Set as Consensus
 
+## Consensus In Practice
+
+The fact that various consensus algorithms are equivalent is an interesting theoretical insight, but this section aims to explore which of these is most useful in practice.
+
+- Most consensus systems provide shared logs (an abstraction equivalent to total order broadcast).
+- Raft, Viewstamped replication, and Zab provide shared logs right out of the box.
+- Paxos provides single-valued consensus, but in practice most system using Paxos actually use the extension called Multi-Paxos, which provides a shared log.
+
+
+Single-value consensus: everyone agrees on one value.
+
+The canonical formulation of consensus is something like:
+```
+A group of nodes agree on a specific value.
+```
+
+So, the canonical formulation is something like single-value consensus. 
+
+Klepmann makes the point around equivalance between several other processes around consensus. Most relevant here is the idea of shared logs as consensus. The idea here is that everyone agrees on a list of answers in order. Every node has the same list.
+
+Single-value consensus is clearly more simple if we just want to make 1 decision. 
+But for real-life consensus mechanisms, where we have to make decision after decision, constnatly replicating, shared-logs becomes a better life-like mechanism.
+
+These are equivalent. Which doesn't mean they're literally the same
+
+### Using Shared Logs
+
+A recap on shared logs from the previous section. 
+
+- A log stores a sequence of log entries, and anyone who reads it sees the same entries in the same order. A shared log is one where multiple nodes can request that entries be appended. 
+
+- A shared log supports 2 operations: you can request that a value be added to the log, and you can read the entries in the log. It must satisfy the following properties:
+
+(1) Eventual Append
+
+If a node requests that a value be added to the log, and the node does not crash, then that node must eventually read that value in a log entry. 
+
+(2) Reliable Delivery
+
+No log entries are lost - if one node reads a log entry, then eventually every node that does not crash must also read that log entry. 
+
+(3) Append-only
+
+After a node has read a log entry, it is immutable, and new log entries can be added only after it, not before. If the node rereads the log, it will see the same log entries in the same order as it read them initially (even if the node crashes and restarts).
+
+(4) Agreement
+
+If 2 nodes both read a log entry e, then prior to e they must have read exactly the same sequence of log entries in the same order.
+
+(5) Validity
+
+If a node reads a log entry containing a value, then a node previously requested that value's addition to the log.
+
+- If you have a shared log amongst nodes, then getting consensus is easy. All nodes agree on the order, and so all nodes will agree on the value of log 1, log 2, log 3, etc. 
+
+#### From single-leader replication to consensus
+
+single-leader replication doesn't provide fault tolerance. 
+
+- It seems like we need a leader to solve consensus (tell us the value) and also consensus to elect a leader (again, deciding on a single value - the leader).
+- But consensus algorithms don't require that there is only 1 leader at any one time. They make a weaker guarantee - they define an epoch number. It's the ballot number in Paxos, view number in Viewstamped replication, and term number in Raft). 
+- 2 rounds of voting: first to choose a leader, second to vote on a leader's proposal for the next entry to append to the log. 
+- Quoroums for those votes must overlap.
+
+#### Subtleties of Consensus
+
+- This basic structure is common to Raft, Multi-Paxos, Viewstamped replication, and Zab.
+
+I.e. 
+(1) Vote by a quorum of nodes elects a leader
+
+(2) Another quorum vote is required for every enrty that the leader wants to append to the log.
+
+(3) Every new log entry is synchronously replicated to a quorum of nodes before it is confirmed to the client that requested the write. 
+
+
+There are subtlities, though. For example, when the old leader fails and a new one is elected, the algorithm needs to ensure that the new leader honours any log entries that had already been appended by the older leader before it failed. 
+
+Raft: allow a node to become the new leader only if its log is at least as up-to-date as those of a majority of its followers.
+
+Paxos: Allows any node to become the new leader, but requires it brings its logs up-to-date with other nodes before it can start appending new entries of its own. 
+
+- Another subtlety: how the algorithm deals with log entries that had been proposed by the old leader before it failed, but for which the vote on appending to the log has not yet completed. 
+
+### Pros and Cons of Consensus
+
+
+- Although complex, huge breakthrough for DSs. 
+- Consensus is basically 'single-leader replication done right'. 
+- Generally rely on timeouts to detect failed nodes.
+- Can be particularly sensitive to network problems. Raft had a nasty edge case around this. 
+
+### Co-ordination services
+
+Co-ordination services are a particularly prominent user of consensus. 
+

@@ -353,3 +353,8 @@ Paxos: Allows any node to become the new leader, but requires it brings its logs
 
 Co-ordination services are a particularly prominent user of consensus. 
 
+- Not designed for high-write volumes or general-purpose data storage, like most dbs.
+- Rather designed to co-ordinate among nodes of another Distributed System.
+- E.g. K8s relies on etcd. 
+
+### Allocating Work to Nodes

@@ -358,3 +358,26 @@ Co-ordination services are a particularly prominent user of consensus.
 - E.g. K8s relies on etcd. 
 
 ### Allocating Work to Nodes
+
+
+Co-ordination services are useful when:
+- You have several instances of a process or service, and one of them needs to be chosen as leader or primary.
+- When you have a sharded resource and need to decide which shard to assign to which node.
+- You can delegate key decisions in a large system of nodes to a co-ordination service, which can run on a fixed set of nodes and make important decisions for the larger system. This would centralise the consensus mechanism so larger number of nodes aren't delegating. This co-ordination service becomes the source of truth. 
+- Key decisions could obviously be delegated to just 1 node - but this would have the standard risk of what happens when it failks?
+
+### Service Discovery
+
+- Zookeper and co-ordination services are often used for discvoery. To find out which IP address you need to connect to in order to reach a particular service.
+- In cloud envs, where VMs often come and go, you often don't need to know the IP address of your services ahead of time. 
+- Can be convenient. But is often overkill. This use case usually doesn't require linearisability, and its more important that service discovery is *highly available and fast*. 
+- Therefore usually preferrable to cache service discovery information.
+
+## Summary
+
+- Linearisability is a popular formalisation of strong consistency. It ensures replicated data appears as though they were only one single copy, with all operations acting on it atomically. 
+- Linearisability is useful if (a) you need some data to be up-to-date when you read it, or (b) if you need to resolve a race condition. 
+- Consensus algorithms make it possible to implement fault-tolerant, linearisable replication. 
+- It does this by making a group of nodes agree on a single sequence of operations, even if messages are delayed or some nodes fail. 
+- Consensus is trivial if you only have a single node or if you are willing to assign the decision-making capability to a single node. 
+- Many consensus algorithms aim to basically do that, but with built in automatic leader election and failover if the current leader fails. 

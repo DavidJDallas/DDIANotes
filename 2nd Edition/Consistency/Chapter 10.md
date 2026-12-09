@@ -267,50 +267,13 @@ The canonical formulation of consensus, and the formulation which imo gets to th
 Consensus is when N number of nodes come to agreement of a single-value, despite nodes crashing and messages being delayed.
 ```
 
-This gets across the essence of the problem most clearly, but it's not particularly helpful in practice of what consensus algorithms are trying to *achieve*. What we want a consensus algorithm to do is to achieve linearisability. And linearisability cares exactly about ordering - we want a system of N nodes to *always* agree on the ordering of data that they read. A more helpful way then to be framing it is through the *shared-logs approach*. This can be framed as single-value consensus, repeated over and over; but we don't have the hassle of getting all the nodes to vote every time on the value of each log in order. We just get every node to post their data, do a first-post-wins style system, and treat the established log as canonical.
+This gets across the essence of the problem most clearly, but it's not particularly helpful in practice of what consensus algorithms are trying to *achieve*. For the bits we've been discussing in this chapter, what we want a consensus algorithm to do is to achieve linearisability (or at least some form of strong consistency). Note that there are other uses for consensus algorithms such as leader election.
+- Linearisability cares exactly about ordering - we want a system of N nodes to *always* agree on the ordering of data that they read. A more helpful way then to be framing it is through the *shared-logs approach*. This can be framed as single-value consensus, repeated over and over.
 
-- Most consensus systems provide shared logs (an abstraction equivalent to total order broadcast).
+- Most consensus systems provide shared logs.
 - Raft, Viewstamped replication, and Zab provide shared logs right out of the box.
 - Paxos provides single-valued consensus, but in practice most system using Paxos actually use the extension called Multi-Paxos, which provides a shared log.
 
-The canonical formulation of consensus 
-
-Klepmann makes the point around equivalance between several other processes around consensus. Most relevant here is the idea of shared logs as consensus. The idea here is that everyone agrees on a list of answers in order. Every node has the same list.
-
-Single-value consensus is clearly more simple if we just want to make 1 decision. 
-But for real-life consensus mechanisms, where we have to make decision after decision, constnatly replicating, shared-logs becomes a better life-like mechanism.
-
-These are equivalent. Which doesn't mean they're literally the same
-
-### Using Shared Logs
-
-A recap on shared logs from the previous section. 
-
-- A log stores a sequence of log entries, and anyone who reads it sees the same entries in the same order. A shared log is one where multiple nodes can request that entries be appended. 
-
-- A shared log supports 2 operations: you can request that a value be added to the log, and you can read the entries in the log. It must satisfy the following properties:
-
-(1) Eventual Append
-
-If a node requests that a value be added to the log, and the node does not crash, then that node must eventually read that value in a log entry. 
-
-(2) Reliable Delivery
-
-No log entries are lost - if one node reads a log entry, then eventually every node that does not crash must also read that log entry. 
-
-(3) Append-only
-
-After a node has read a log entry, it is immutable, and new log entries can be added only after it, not before. If the node rereads the log, it will see the same log entries in the same order as it read them initially (even if the node crashes and restarts).
-
-(4) Agreement
-
-If 2 nodes both read a log entry e, then prior to e they must have read exactly the same sequence of log entries in the same order.
-
-(5) Validity
-
-If a node reads a log entry containing a value, then a node previously requested that value's addition to the log.
-
-- If you have a shared log amongst nodes, then getting consensus is easy. All nodes agree on the order, and so all nodes will agree on the value of log 1, log 2, log 3, etc. 
 
 #### From single-leader replication to consensus
 
@@ -320,6 +283,37 @@ single-leader replication doesn't provide fault tolerance.
 - But consensus algorithms don't require that there is only 1 leader at any one time. They make a weaker guarantee - they define an epoch number. It's the ballot number in Paxos, view number in Viewstamped replication, and term number in Raft). 
 - 2 rounds of voting: first to choose a leader, second to vote on a leader's proposal for the next entry to append to the log. 
 - Quoroums for those votes must overlap.
+
+Case study: Terms in Raft. Each election creates a new 'term'. A term is just a counter that increments upon every new election. 
+
+Raft
+
+Algorithm here has 2 jobs:
+- Leader election. Ocassional, single decision. Single-value consensus. 
+- Log replication. Continous, ongoing. Most time spent on this. Log-based consensus decision. 
+
+Assume group of 5 servers.
+Each server is always in exactly 1 of 3 roles:
+- Follower. Listens for leader and waits.
+- Candidate. Is trying to become the leader, asking for votes.
+- Leader. Sends out entries and regular "i'm still here" messsages. 
+
+We have a concept of 'terms'. 
+
+- (1) **Everyone starts as a follower**. All 5 servers are followers. All wait. Each one has a randomised timer, and one will run out first. Then, they will switch to a candidate role. 
+- (2) **Someone calls an election**. VOTING STAGE 1. The server becomes a candidate, and asks for votes. Each server votes once, and only for a candidate whose log is at least as up to date as their own. If candidate gets a majority, it becomes leader for the next term, until they die.
+- (3) **The Leader proposes entries**. A client sends a write. E.g. set X = 7. The leader adds it to their own log as a proposal and sends it to the followers. 
+- (4) **A majority confirms each entry**. VOTING STAGE 2. Followers write the entry that the leader sent, and reply "ok". When leader has 3 copies (inc its own), the entry is 'committed'. After, the leader tells the client that this log is done.
+- (5) **Everyone applies committed entries in order**. Followers learn which entries are committed from the leader's next messages, and every server applies them in log order. 
+- (6) **If the leader dies, go back to step 1**. 
+
+### Animation
+
+- We see all nodes on term 1. All are followers until the first timer goes down to 0. 
+- Election happens. 
+- The countdown timers are election timers. They are reset every time they receive a response from the leader. Each reset picks a new random length between 150-300ms (?). If the timer gets to 0, it wil
+- Note that if you kill a majority, none of the writes will be committed (dashed line for S1 and S5)/
+- If node dies - continue until it comes back. 
 
 #### Subtleties of Consensus
 
@@ -340,33 +334,6 @@ Raft: allow a node to become the new leader only if its log is at least as up-to
 Paxos: Allows any node to become the new leader, but requires it brings its logs up-to-date with other nodes before it can start appending new entries of its own. 
 
 - Another subtlety: how the algorithm deals with log entries that had been proposed by the old leader before it failed, but for which the vote on appending to the log has not yet completed. 
-
-### Raft and Paxos
-
-- Paxos: 1998 (but written 1989)
-- Raft: 2014
-
-Raft
-
-Algorithm here has 2 jobs:
-- Leader election. Ocassional, single decision. Single-value consensus. 
-- Log replication. Continous, ongoing. Most time spent on this. Log-based consensus decision. 
-
-Assume group of 5 servers.
-Each server is always in exactly 1 of 3 roles:
-- Follower. Listens for leader and waits.
-- Candidate. Is trying to become the leader, asking for votes.
-- Leader. Sends out entries and regular "i'm still here" messsages. 
-
-We have a concept of 'terms'. 
-
-- (1) *Everyone starts as a follower*. All 5 servers are followers. All wait. Each one has a randomised timer, and one will run out first. Then, they will switch to a candidate role. 
-- (2) *Someone calls an election*. VOTING STAGE 1. The server becomes a candidate, and asks for votes. Each server votes once, and only for a candidate whose log is at least as up to date as their own. If candidate gets a majority, it becomes leader for the next term, until they die.
-- (3) *The Leader proposes entries*. A client sends a write. E.g. set X = 7. The leader adds it to their own log as a proposal and sends it to the followers. 
-- (4) *A majority confirms each entry*. VOTING STAGE 2. Followers write the entry that the leader sent, and reply "ok". When leader has 3 copies (inc its own), the entry is 'committed'. After, the leader tells the client that this log is done.
-- (5) *Everyone applies committed entries in order*. Followers learn which entries are committed from the leader's next messages, and every server applies them in log order. 
-- (6) *If the leader dies, go back to step 1*. 
-
 
 
 ### Pros and Cons of Consensus
